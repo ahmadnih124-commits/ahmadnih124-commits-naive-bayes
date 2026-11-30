@@ -1,14 +1,15 @@
 
 from pathlib import Path
 from itertools import product
+from io import BytesIO
 
 import pandas as pd
 import streamlit as st
 
 
-# =====================================================
+# ==================================================
 # KONFIGURASI
-# =====================================================
+# ==================================================
 
 st.set_page_config(
     page_title="Naive Bayes - Prediksi Investasi",
@@ -29,22 +30,21 @@ FEATURES = [
 ]
 
 
-# =====================================================
-# FUNGSI MEMUAT DATASET
-# =====================================================
+# ==================================================
+# MEMUAT DATASET
+# ==================================================
 
 @st.cache_data
 def load_dataset(file_bytes=None):
     if file_bytes is not None:
-        from io import BytesIO
         return pd.read_csv(BytesIO(file_bytes))
 
     return pd.read_csv(DATA_PATH)
 
 
-# =====================================================
-# CLASS NAIVE BAYES KATEGORIKAL
-# =====================================================
+# ==================================================
+# ALGORITMA NAIVE BAYES
+# ==================================================
 
 class CategoricalNB:
 
@@ -54,24 +54,19 @@ class CategoricalNB:
         self.features = []
         self.categories = {}
         self.class_counts = {}
-        self.total_data = 0
         self.priors = {}
         self.probabilities = {}
+        self.total_data = 0
 
     def fit(self, X, y):
 
         self.features = list(X.columns)
-        self.classes = list(pd.Series(y).dropna().unique())
+        self.classes = list(pd.Series(y).unique())
         self.total_data = len(X)
-
-        self.class_counts = {}
-        self.priors = {}
-        self.categories = {}
-        self.probabilities = {}
 
         for feature in self.features:
             self.categories[feature] = list(
-                X[feature].dropna().astype(str).unique()
+                X[feature].astype(str).unique()
             )
 
         for kelas in self.classes:
@@ -79,7 +74,6 @@ class CategoricalNB:
             jumlah_kelas = sum(y == kelas)
 
             self.class_counts[kelas] = jumlah_kelas
-
             self.priors[kelas] = (
                 jumlah_kelas / self.total_data
             )
@@ -90,32 +84,35 @@ class CategoricalNB:
 
                 self.probabilities[kelas][feature] = {}
 
-                data_kelas = X[y == kelas][feature].astype(str)
+                data_kelas = X.loc[
+                    y == kelas, feature
+                ].astype(str)
 
-                jumlah_kategori = len(self.categories[feature])
+                jumlah_kategori = len(
+                    self.categories[feature]
+                )
 
                 for kategori in self.categories[feature]:
 
-                    jumlah = sum(data_kelas == kategori)
+                    jumlah = sum(
+                        data_kelas == kategori
+                    )
 
+                    pembilang = jumlah + self.alpha
                     penyebut = (
                         jumlah_kelas
                         + self.alpha * jumlah_kategori
                     )
 
-                    pembilang = (
-                        jumlah
-                        + self.alpha
+                    probabilitas = (
+                        pembilang / penyebut
+                        if penyebut > 0
+                        else 0
                     )
 
-                    if penyebut == 0:
-                        probabilitas = 0
-                    else:
-                        probabilitas = pembilang / penyebut
-
-                    self.probabilities[kelas][feature][kategori] = (
-                        probabilitas
-                    )
+                    self.probabilities[kelas][feature][
+                        kategori
+                    ] = probabilitas
 
         return self
 
@@ -132,7 +129,9 @@ class CategoricalNB:
                 nilai = str(data[feature])
 
                 probabilitas = (
-                    self.probabilities[kelas][feature].get(nilai, 0)
+                    self.probabilities[kelas][feature].get(
+                        nilai, 0
+                    )
                 )
 
                 skor *= probabilitas
@@ -145,33 +144,34 @@ class CategoricalNB:
             posterior = {
                 kelas: 0 for kelas in self.classes
             }
+            prediksi = None
         else:
             posterior = {
                 kelas: skor / total
                 for kelas, skor in scores.items()
             }
-
-        if total == 0:
-            prediksi = None
-        else:
             prediksi = max(scores, key=scores.get)
 
         return prediksi, posterior, scores
 
 
-# =====================================================
-# HEADER APLIKASI
-# =====================================================
+# ==================================================
+# HEADER
+# ==================================================
 
 st.title("📊 Sistem Prediksi Investasi")
-st.caption("Implementasi Algoritma Naive Bayes menggunakan Python dan Streamlit")
+st.write(
+    "Implementasi Algoritma Naive Bayes menggunakan Python dan Streamlit."
+)
 
 st.divider()
 
 
-# =====================================================
-# MEMUAT DATA
-# =====================================================
+# ==================================================
+# UPLOAD DATASET
+# ==================================================
+
+st.sidebar.header("Dataset")
 
 uploaded_file = st.sidebar.file_uploader(
     "Upload Dataset CSV",
@@ -187,8 +187,8 @@ try:
 except FileNotFoundError:
     st.error(
         "File data.csv tidak ditemukan. "
-        "Letakkan data.csv dalam folder yang sama dengan app.py "
-        "atau upload melalui menu sebelah kiri."
+        "Pastikan data.csv satu folder dengan app.py "
+        "atau upload melalui sidebar."
     )
     st.stop()
 
@@ -197,51 +197,50 @@ except Exception as error:
     st.stop()
 
 
-# =====================================================
-# VALIDASI DATASET
-# =====================================================
+# ==================================================
+# VALIDASI DATA
+# ==================================================
 
 required_columns = FEATURES + [TARGET]
 
 missing_columns = [
-    column for column in required_columns
-    if column not in df.columns
+    kolom for kolom in required_columns
+    if kolom not in df.columns
 ]
 
 if missing_columns:
     st.error(
-        "Kolom berikut tidak ditemukan dalam dataset: "
+        "Kolom dataset tidak sesuai. Kolom yang belum ditemukan: "
         + ", ".join(missing_columns)
     )
-    st.write("Kolom yang tersedia:", list(df.columns))
+    st.write("Kolom tersedia:", list(df.columns))
     st.stop()
 
 df = df[required_columns].copy()
-
 df = df.dropna()
 
-for column in required_columns:
-    df[column] = df[column].astype(str).str.strip()
+for kolom in required_columns:
+    df[kolom] = df[kolom].astype(str).str.strip()
 
 if df.empty:
-    st.error("Dataset kosong atau tidak memiliki data yang valid.")
+    st.error("Dataset tidak memiliki data yang valid.")
     st.stop()
 
-if len(df[TARGET].unique()) < 2:
-    st.error("Dataset harus memiliki minimal dua kelas target.")
+if df[TARGET].nunique() < 2:
+    st.error("Target harus memiliki minimal dua kelas.")
     st.stop()
 
 
-# =====================================================
-# PARAMETER MODEL
-# =====================================================
+# ==================================================
+# MODEL
+# ==================================================
 
 st.sidebar.header("Pengaturan Model")
 
-alpha = st.sidebar.select_slider(
-    "Nilai Laplace Smoothing (Alpha)",
-    options=[0.0, 0.1, 0.5, 1.0],
-    value=1.0
+alpha = st.sidebar.selectbox(
+    "Laplace Smoothing",
+    [0.0, 0.1, 0.5, 1.0],
+    index=3
 )
 
 X = df[FEATURES]
@@ -250,28 +249,26 @@ y = df[TARGET]
 model = CategoricalNB(alpha=alpha)
 model.fit(X, y)
 
-st.sidebar.divider()
-st.sidebar.write(f"Jumlah data: **{len(df)}**")
-st.sidebar.write(f"Jumlah kelas: **{len(model.classes)}**")
-st.sidebar.write(f"Alpha: **{alpha}**")
+st.sidebar.write(f"Jumlah data: {len(df)}")
+st.sidebar.write(f"Jumlah kelas: {len(model.classes)}")
 
 
-# =====================================================
-# TAB NAVIGASI
-# =====================================================
+# ==================================================
+# NAVIGASI TAB
+# ==================================================
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📁 Dataset",
-    "📊 Tabel Probabilitas",
-    "🔮 Prediksi Data Uji",
-    "🧮 Semua Kombinasi",
+    "📊 Probabilitas",
+    "🔮 Prediksi",
+    "🧮 Kombinasi",
     "📚 Teori"
 ])
 
 
-# =====================================================
-# TAB 1: DATASET
-# =====================================================
+# ==================================================
+# TAB 1 - DATASET
+# ==================================================
 
 with tab1:
 
@@ -291,29 +288,11 @@ with tab1:
         hide_index=True
     )
 
-    st.subheader("Distribusi Kelas Target")
+    st.subheader("Distribusi Kelas")
 
-    distribusi = (
-        df[TARGET]
-        .value_counts()
-        .reset_index()
-    )
+    distribusi = df[TARGET].value_counts()
 
-    distribusi.columns = ["Kelas", "Jumlah Data"]
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.dataframe(
-            distribusi,
-            use_container_width=True,
-            hide_index=True
-        )
-
-    with col2:
-        st.bar_chart(
-            distribusi.set_index("Kelas")
-        )
+    st.bar_chart(distribusi)
 
     st.subheader("Informasi Atribut")
 
@@ -324,7 +303,7 @@ with tab1:
             "Atribut": feature,
             "Jumlah Kategori": df[feature].nunique(),
             "Kategori": ", ".join(
-                df[feature].unique().tolist()
+                df[feature].unique()
             )
         })
 
@@ -335,15 +314,15 @@ with tab1:
     )
 
 
-# =====================================================
-# TAB 2: TABEL PROBABILITAS
-# =====================================================
+# ==================================================
+# TAB 2 - PROBABILITAS
+# ==================================================
 
 with tab2:
 
-    st.header("Perhitungan Probabilitas Naive Bayes")
+    st.header("Tabel Probabilitas Naive Bayes")
 
-    st.subheader("1. Probabilitas Prior")
+    st.subheader("Probabilitas Prior")
 
     prior_data = []
 
@@ -360,7 +339,7 @@ with tab2:
         hide_index=True
     )
 
-    st.subheader("2. Probabilitas Kondisional")
+    st.subheader("Probabilitas Kondisional")
 
     for feature in FEATURES:
 
@@ -386,20 +365,20 @@ with tab2:
         )
 
     st.info(
-        f"Perhitungan menggunakan Laplace Smoothing dengan alpha = {alpha}."
+        f"Laplace Smoothing menggunakan alpha = {alpha}"
     )
 
 
-# =====================================================
-# TAB 3: PREDIKSI DATA UJI
-# =====================================================
+# ==================================================
+# TAB 3 - PREDIKSI
+# ==================================================
 
 with tab3:
 
     st.header("Prediksi Data Baru")
 
     st.write(
-        "Masukkan nilai setiap atribut untuk mengetahui hasil prediksi investasi."
+        "Masukkan nilai atribut untuk melakukan prediksi investasi."
     )
 
     with st.form("form_prediksi"):
@@ -416,15 +395,13 @@ with tab3:
                 with col1:
                     input_data[feature] = st.selectbox(
                         feature,
-                        pilihan,
-                        key=f"input_{feature}"
+                        pilihan
                     )
             else:
                 with col2:
                     input_data[feature] = st.selectbox(
                         feature,
-                        pilihan,
-                        key=f"input_{feature}"
+                        pilihan
                     )
 
         submit = st.form_submit_button(
@@ -434,19 +411,23 @@ with tab3:
 
     if submit:
 
-        prediksi, posterior, scores = model.predict_one(input_data)
+        prediksi, posterior, scores = (
+            model.predict_one(input_data)
+        )
 
         st.divider()
 
         if prediksi is None:
             st.warning(
-                "Probabilitas semua kelas bernilai nol. "
-                "Coba gunakan alpha lebih besar."
+                "Prediksi tidak dapat ditentukan karena "
+                "seluruh skor probabilitas bernilai nol."
             )
         else:
-            st.success(f"Hasil Prediksi: {prediksi}")
+            st.success(
+                f"Hasil Prediksi Investasi: {prediksi}"
+            )
 
-        st.subheader("Data yang Dimasukkan")
+        st.subheader("Data Input")
 
         st.dataframe(
             pd.DataFrame([input_data]),
@@ -461,8 +442,8 @@ with tab3:
         for kelas in model.classes:
             hasil.append({
                 "Kelas": kelas,
-                "Skor Naive Bayes": scores[kelas],
-                "Probabilitas Posterior": posterior[kelas],
+                "Skor": scores[kelas],
+                "Probabilitas": posterior[kelas],
                 "Persentase": posterior[kelas] * 100
             })
 
@@ -472,134 +453,133 @@ with tab3:
             hide_index=True
         )
 
-        st.subheader("Visualisasi Probabilitas")
+        st.subheader("Grafik Probabilitas")
 
-        chart_data = pd.DataFrame({
+        chart = pd.DataFrame({
             "Kelas": list(posterior.keys()),
             "Probabilitas": list(posterior.values())
         })
 
         st.bar_chart(
-            chart_data.set_index("Kelas")
+            chart.set_index("Kelas")
         )
 
 
-# =====================================================
-# TAB 4: SEMUA KOMBINASI
-# =====================================================
+# ==================================================
+# TAB 4 - SEMUA KOMBINASI
+# ==================================================
 
 with tab4:
 
-    st.header("Prediksi Semua Kombinasi Atribut")
+    st.header("Prediksi Semua Kombinasi")
 
     st.write(
-        "Menampilkan prediksi dari seluruh kemungkinan kombinasi "
-        "kategori pada setiap atribut."
+        "Menghitung seluruh kemungkinan kombinasi kategori atribut."
     )
 
     total_kombinasi = 1
 
     for feature in FEATURES:
-        total_kombinasi *= len(model.categories[feature])
+        total_kombinasi *= len(
+            model.categories[feature]
+        )
 
     st.metric("Total Kombinasi", total_kombinasi)
 
     if total_kombinasi > 10000:
 
         st.warning(
-            "Jumlah kombinasi terlalu banyak untuk ditampilkan sekaligus."
+            "Jumlah kombinasi terlalu besar untuk ditampilkan sekaligus."
         )
 
-    else:
+    elif st.button(
+        "Hitung Semua Kombinasi",
+        use_container_width=True
+    ):
 
-        if st.button(
-            "Hitung Semua Kombinasi",
-            use_container_width=True
-        ):
+        hasil_kombinasi = []
 
-            hasil_kombinasi = []
+        semua_kategori = [
+            model.categories[feature]
+            for feature in FEATURES
+        ]
 
-            semua_kategori = [
-                model.categories[feature]
-                for feature in FEATURES
-            ]
+        for kombinasi in product(*semua_kategori):
 
-            for kombinasi in product(*semua_kategori):
-
-                data_uji = dict(
-                    zip(FEATURES, kombinasi)
-                )
-
-                prediksi, posterior, scores = (
-                    model.predict_one(data_uji)
-                )
-
-                row = data_uji.copy()
-
-                row["Prediksi"] = (
-                    prediksi if prediksi is not None else "Tidak dapat ditentukan"
-                )
-
-                for kelas in model.classes:
-                    row[f"Probabilitas {kelas}"] = (
-                        posterior[kelas]
-                    )
-
-                hasil_kombinasi.append(row)
-
-            hasil_df = pd.DataFrame(hasil_kombinasi)
-
-            st.success(
-                f"Berhasil menghitung {len(hasil_df)} kombinasi."
+            data_uji = dict(
+                zip(FEATURES, kombinasi)
             )
 
-            st.dataframe(
-                hasil_df,
-                use_container_width=True,
-                hide_index=True
+            prediksi, posterior, scores = (
+                model.predict_one(data_uji)
             )
 
-            csv = hasil_df.to_csv(index=False).encode("utf-8")
+            row = data_uji.copy()
 
-            st.download_button(
-                "Download Hasil CSV",
-                data=csv,
-                file_name="hasil_prediksi_naive_bayes.csv",
-                mime="text/csv"
+            row["Prediksi"] = (
+                prediksi
+                if prediksi is not None
+                else "Tidak dapat ditentukan"
             )
 
+            for kelas in model.classes:
+                row[f"Probabilitas {kelas}"] = (
+                    posterior[kelas]
+                )
 
-# =====================================================
-# TAB 5: TEORI
-# =====================================================
+            hasil_kombinasi.append(row)
+
+        hasil_df = pd.DataFrame(hasil_kombinasi)
+
+        st.success(
+            f"Berhasil menghitung {len(hasil_df)} kombinasi."
+        )
+
+        st.dataframe(
+            hasil_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        csv = hasil_df.to_csv(
+            index=False
+        ).encode("utf-8")
+
+        st.download_button(
+            "Download Hasil CSV",
+            data=csv,
+            file_name="hasil_prediksi_naive_bayes.csv",
+            mime="text/csv"
+        )
+
+
+# ==================================================
+# TAB 5 - TEORI
+# ==================================================
 
 with tab5:
 
     st.header("Teori Algoritma Naive Bayes")
 
-    st.subheader("1. Pengertian Naive Bayes")
+    st.subheader("1. Pengertian")
 
     st.write(
         """
-        Naive Bayes merupakan algoritma klasifikasi yang menggunakan
-        prinsip probabilitas dan Teorema Bayes untuk memprediksi
-        suatu kelas berdasarkan data yang tersedia.
-
-        Algoritma ini disebut naive karena mengasumsikan bahwa
-        setiap atribut bersifat independen atau tidak saling
-        bergantung terhadap atribut lainnya.
+        Naive Bayes adalah algoritma klasifikasi yang menggunakan
+        Teorema Bayes berdasarkan perhitungan probabilitas.
+        Algoritma ini digunakan untuk memprediksi suatu kelas
+        berdasarkan atribut yang terdapat dalam dataset.
         """
     )
 
-    st.subheader("2. Rumus Teorema Bayes")
+    st.subheader("2. Teorema Bayes")
 
     st.latex(
         r"P(C|X) = \frac{P(X|C)P(C)}{P(X)}"
     )
 
-    st.write("Keterangan:")
-
-    st.markdown("""
+    st.write("""
+    Keterangan:
     - P(C|X): Probabilitas kelas berdasarkan data.
     - P(X|C): Probabilitas data terhadap kelas.
     - P(C): Probabilitas awal kelas.
@@ -613,8 +593,8 @@ with tab5:
     )
 
     st.write(
-        "Probabilitas prior adalah peluang suatu kelas sebelum "
-        "mempertimbangkan atribut data."
+        "Probabilitas prior adalah peluang suatu kelas "
+        "sebelum mempertimbangkan atribut."
     )
 
     st.subheader("4. Probabilitas Kondisional")
@@ -624,29 +604,28 @@ with tab5:
     )
 
     st.write(
-        "Probabilitas kondisional menunjukkan peluang suatu nilai "
-        "atribut muncul pada kelas tertentu."
+        "Probabilitas kondisional menunjukkan peluang "
+        "suatu nilai atribut muncul pada kelas tertentu."
     )
 
     st.subheader("5. Laplace Smoothing")
 
     st.write(
-        "Laplace Smoothing digunakan untuk mengatasi probabilitas "
-        "bernilai nol ketika suatu kategori tidak ditemukan pada "
-        "kelas tertentu."
+        "Laplace Smoothing digunakan untuk menghindari "
+        "probabilitas nol ketika suatu kategori tidak "
+        "ditemukan pada kelas tertentu."
     )
 
     st.latex(
         r"P(x_i|C) = \frac{N_{x_i,C}+\alpha}{N_C+\alpha k}"
     )
 
-    st.write("Keterangan:")
-
-    st.markdown("""
-    - N(xᵢ,C): Jumlah kemunculan kategori pada kelas.
-    - N(C): Jumlah seluruh data pada kelas.
-    - α: Nilai smoothing.
-    - k: Jumlah kategori pada atribut.
+    st.write("""
+    Keterangan:
+    - N(xᵢ,C): Jumlah kategori pada kelas.
+    - N(C): Jumlah data pada kelas.
+    - Alpha: Nilai smoothing.
+    - k: Jumlah kategori atribut.
     """)
 
     st.subheader("6. Tahapan Algoritma")
@@ -656,7 +635,7 @@ with tab5:
     2. Menentukan atribut dan kelas target.
     3. Menghitung probabilitas prior.
     4. Menghitung probabilitas kondisional.
-    5. Memasukkan data yang akan diprediksi.
+    5. Memasukkan data uji.
     6. Menghitung probabilitas setiap kelas.
     7. Menentukan kelas dengan probabilitas tertinggi.
     """)
@@ -666,21 +645,20 @@ with tab5:
     st.write(
         """
         Algoritma Naive Bayes dapat digunakan untuk melakukan
-        klasifikasi data berdasarkan perhitungan probabilitas.
-        Pada aplikasi ini, Naive Bayes digunakan untuk memprediksi
-        kelas Investasi berdasarkan atribut Umur, Status,
-        Penghasilan, dan Hutang Konsumtif.
+        klasifikasi berdasarkan probabilitas. Dalam aplikasi ini,
+        algoritma digunakan untuk memprediksi kelas Investasi
+        berdasarkan atribut Umur, Status, Penghasilan,
+        dan Hutang Konsumtif.
         """
     )
 
 
-# =====================================================
+# ==================================================
 # FOOTER
-# =====================================================
+# ==================================================
 
 st.divider()
 
 st.caption(
-    "Aplikasi Klasifikasi Naive Bayes | Python & Streamlit"
+    "Aplikasi Naive Bayes | Python dan Streamlit"
 )
-s
